@@ -350,16 +350,27 @@
 
 <script>
 /* ---------- ตั้งค่า: ลิงก์ Web app (/exec) ของ Google Apps Script ---------- */
-const API_URL = 'https://script.google.com/macros/s/AKfycbxdUtBEf4h-8DGt5BAd-pVde_zcKc6QnjoJTw1bRAaG8aF3Pafui0gLGLj4e5rLI9kaug/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbwMELl5WxOkSA5BhuadA0Cp8iLNrYr08svwCPSt7TZupwxXd-PzYrNzhqG3PPlwa6vIFA/exec';
 
 /* ---------- API: ส่งคำสั่งไปที่ Code.gs (doPost) ---------- */
 async function api(fn, ...args) {
   let data;
+  let res, text = '';
   try {
-    const res = await fetch(API_URL, { method: 'POST', redirect: 'follow',
+    res = await fetch(API_URL, { method: 'POST', redirect: 'follow',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn, args }) });
-    data = await res.json();
-  } catch (e) { throw new Error('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ — ตรวจสอบอินเทอร์เน็ต'); }
+    text = await res.text();
+  } catch (e) {
+    console.error('[BNC] fetch failed', e);
+    throw new Error(navigator.onLine === false ? 'ไม่มีอินเทอร์เน็ต' : 'เชื่อมต่อไม่ได้ — ตรวจว่า Deploy ตั้ง “ผู้ที่มีสิทธิ์เข้าถึง: ทุกคน” (รหัส E1)');
+  }
+  try { data = JSON.parse(text); }
+  catch (e) {
+    console.error('[BNC] non-JSON response', res && res.status, text.slice(0, 500));
+    if (/doPost/i.test(text)) throw new Error('เซิร์ฟเวอร์ยังไม่ใช่โค้ด v9 — วาง Code-v9 แล้ว Deploy เป็นเวอร์ชันใหม่ (รหัส E2)');
+    if (/accounts\.google|ServiceLogin|sign in|ลงชื่อเข้าใช้/i.test(text)) throw new Error('ต้องตั้ง Deploy เป็น “ผู้ที่มีสิทธิ์เข้าถึง: ทุกคน” (รหัส E3)');
+    throw new Error('เซิร์ฟเวอร์ตอบกลับผิดรูปแบบ (รหัส E4: ' + (res ? res.status : '-') + ')');
+  }
   if (!data.ok) {
     const err = new Error(data.error || 'เกิดข้อผิดพลาด');
     if (err.message.startsWith('Error: ')) err.message = err.message.slice(7);
@@ -864,9 +875,11 @@ function lineChart(title, unit, nDays, series, printW) {
   const ticks = (W < 420 ? [1, 10, 20, nDays] : [1, 5, 10, 15, 20, 25, nDays]).filter((d, i, a) => d <= nDays && a.indexOf(d) === i && !(d !== nDays && nDays - d < 3))
     .map(d => `<text x="${x(d)}" y="${H - 6}" text-anchor="middle">${d}</text>`).join('');
   const paths = series.map(s => {
-    let d = '', prev = null; const dots = [];
-    s.values.forEach((v, i) => { if (v === null) { prev = null; return; } d += `${prev === null ? 'M' : 'L'}${x(i + 1).toFixed(1)},${y(v).toFixed(1)}`; if (prev === null && (s.values[i + 1] ?? null) === null) dots.push(i); prev = v; });
-    return `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` + dots.map(i => `<circle cx="${x(i + 1)}" cy="${y(s.values[i])}" r="3.5" fill="${s.color}"/>`).join('');
+    // ลากเส้นต่อกันข้ามวันที่ไม่ได้บันทึก (เช่น วันหยุด) และมีจุดที่ทุกวันที่มีข้อมูล
+    const pts = s.values.map((v, i) => v === null ? null : [x(i + 1), y(v)]).filter(Boolean);
+    const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('');
+    return `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`
+      + pts.map(p => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3" fill="${s.color}"/>`).join('');
   }).join('');
   const idx = S.charts.push({ W, L, Rr, nDays, series, unit, x, y }) - 1;
   const legend = series.length > 1 ? `<div class="lg">${series.map(s => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}</div>` : '';
